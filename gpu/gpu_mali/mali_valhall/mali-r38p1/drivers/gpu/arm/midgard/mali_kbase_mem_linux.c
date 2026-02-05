@@ -3014,9 +3014,9 @@ int kbase_context_mmap(struct kbase_context *const kctx,
 	     PFN_DOWN(BASE_MEM_COOKIE_BASE) - 1: {
 		kbase_gpu_vm_unlock_with_pmode_sync(kctx);
 
-		rt_mutex_lock(&kctx->csf.lock);
+		mutex_lock(&kctx->csf.lock);
 		err = kbase_csf_cpu_mmap_user_io_pages(kctx, vma);
-		rt_mutex_unlock(&kctx->csf.lock);
+		mutex_unlock(&kctx->csf.lock);
 		goto out;
 	}
 #endif
@@ -3490,9 +3490,9 @@ static void kbase_csf_user_io_pages_vm_close(struct vm_area_struct *vma)
 	else
 		reset_prevented = true;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 	kbase_csf_queue_unbind(queue, is_process_exiting(vma));
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	if (reset_prevented)
 		kbase_reset_gpu_allow(kbdev);

@@ -325,7 +325,7 @@ int kbase_csf_alloc_command_stream_user_pages(struct kbase_context *kctx,
 	 */
 	queue->user_io_gpu_va = 0;
 
-	rt_mutex_lock(&kbdev->csf.reg_lock);
+	mutex_lock(&kbdev->csf.reg_lock);
 	if (kbdev->csf.db_file_offsets > (U32_MAX - BASEP_QUEUE_NR_MMAP_USER_PAGES + 1))
 		kbdev->csf.db_file_offsets = 0;
 
@@ -339,7 +339,7 @@ int kbase_csf_alloc_command_stream_user_pages(struct kbase_context *kctx,
 	 */
 	get_queue(queue);
 	queue->bind_state = KBASE_CSF_QUEUE_BOUND;
-	rt_mutex_unlock(&kbdev->csf.reg_lock);
+	mutex_unlock(&kbdev->csf.reg_lock);
 
 	return 0;
 
@@ -374,9 +374,9 @@ int kbase_csf_queue_group_handle_is_valid(struct kbase_context *kctx,
 {
 	struct kbase_queue_group *group;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 	group = find_queue_group(kctx, group_handle);
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	return group ? 0 : -EINVAL;
 }
@@ -461,7 +461,7 @@ static int csf_queue_register_internal(struct kbase_context *kctx,
 	queue_addr = reg->buffer_gpu_addr;
 	queue_size = reg->buffer_size >> PAGE_SHIFT;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	/* Check if queue is already registered */
 	if (find_queue(kctx, queue_addr) != NULL) {
@@ -579,7 +579,7 @@ static int csf_queue_register_internal(struct kbase_context *kctx,
 out_unlock_vm:
 	kbase_gpu_vm_unlock(kctx);
 out:
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	return ret;
 }
@@ -645,7 +645,7 @@ void kbase_csf_queue_terminate(struct kbase_context *kctx,
 	} else
 		reset_prevented = true;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 	queue = find_queue(kctx, term->buffer_gpu_addr);
 
 	if (queue) {
@@ -669,7 +669,7 @@ void kbase_csf_queue_terminate(struct kbase_context *kctx,
 			queue->queue_reg->user_data = NULL;
 		kbase_gpu_vm_unlock(kctx);
 
-		rt_mutex_unlock(&kctx->csf.lock);
+		mutex_unlock(&kctx->csf.lock);
 		/* The GPU reset can be allowed now as the queue has been unbound. */
 		if (reset_prevented) {
 			kbase_reset_gpu_allow(kbdev);
@@ -678,7 +678,7 @@ void kbase_csf_queue_terminate(struct kbase_context *kctx,
 		/* The work items can be cancelled as Userspace is terminating the queue */
 		cancel_work_sync(&queue->oom_event_work);
 		cancel_work_sync(&queue->fatal_event_work);
-		rt_mutex_lock(&kctx->csf.lock);
+		mutex_lock(&kctx->csf.lock);
 
 		dev_vdbg(kctx->kbdev->dev,
 			"Remove any pending command queue fatal from context %pK\n",
@@ -688,7 +688,7 @@ void kbase_csf_queue_terminate(struct kbase_context *kctx,
 		release_queue(queue);
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 	if (reset_prevented)
 		kbase_reset_gpu_allow(kbdev);
 }
@@ -700,7 +700,7 @@ int kbase_csf_queue_bind(struct kbase_context *kctx, union kbase_ioctl_cs_queue_
 	u8 max_streams;
 	int ret = -EINVAL;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	group = find_queue_group(kctx, bind->in.group_handle);
 	queue = find_queue(kctx, bind->in.buffer_gpu_addr);
@@ -739,7 +739,7 @@ int kbase_csf_queue_bind(struct kbase_context *kctx, union kbase_ioctl_cs_queue_
 	queue->bind_state = KBASE_CSF_QUEUE_BIND_IN_PROGRESS;
 
 out:
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	return ret;
 }
@@ -808,7 +808,7 @@ static int pending_submission_worker_kthread(void* data)
 			continue;
 		}
 
-		rt_mutex_lock(&kctx->csf.lock);
+		mutex_lock(&kctx->csf.lock);
 
 		/* Iterate through the queue list and schedule the pending ones for submission. */
 		list_for_each_entry(queue, &kctx->csf.queue_list, link) {
@@ -822,7 +822,7 @@ static int pending_submission_worker_kthread(void* data)
 			}
 		}
 
-		rt_mutex_unlock(&kctx->csf.lock);
+		mutex_unlock(&kctx->csf.lock);
 
 		kbase_reset_gpu_allow(kbdev);
 	}
@@ -854,7 +854,7 @@ static void pending_submission_worker(struct kthread_work *work)
 		return;
 	}
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	/* Iterate through the queue list and schedule the pending ones for submission. */
 	list_for_each_entry(queue, &kctx->csf.queue_list, link) {
@@ -868,7 +868,7 @@ static void pending_submission_worker(struct kthread_work *work)
 		}
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	kbase_reset_gpu_allow(kbdev);
 }
@@ -916,12 +916,12 @@ void kbase_csf_ring_csg_slots_doorbell(struct kbase_device *kbdev,
 void kbase_csf_ring_cs_user_doorbell(struct kbase_device *kbdev,
 			struct kbase_queue *queue)
 {
-	rt_mutex_lock(&kbdev->csf.reg_lock);
+	mutex_lock(&kbdev->csf.reg_lock);
 
 	if (queue->doorbell_nr != KBASEP_USER_DB_NR_INVALID)
 		kbase_csf_ring_doorbell(kbdev, queue->doorbell_nr);
 
-	rt_mutex_unlock(&kbdev->csf.reg_lock);
+	mutex_unlock(&kbdev->csf.reg_lock);
 }
 
 void kbase_csf_ring_cs_kernel_doorbell(struct kbase_device *kbdev,
@@ -1396,7 +1396,7 @@ int kbase_csf_queue_group_create(struct kbase_context *const kctx,
 		}
 	}
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	if ((create->in.tiler_max > tiler_count) ||
 	    (create->in.fragment_max > fragment_count) ||
@@ -1441,7 +1441,7 @@ int kbase_csf_queue_group_create(struct kbase_context *const kctx,
 		kctx->has_page_faults = false;
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	return err;
 }
@@ -1598,7 +1598,7 @@ void kbase_csf_queue_group_terminate(struct kbase_context *kctx,
 	} else
 		reset_prevented = true;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	group = find_queue_group(kctx, group_handle);
 
@@ -1606,7 +1606,7 @@ void kbase_csf_queue_group_terminate(struct kbase_context *kctx,
 		/* Stop the running of the given group */
 		term_queue_group(group);
 		kctx->csf.queue_groups[group_handle] = NULL;
-		rt_mutex_unlock(&kctx->csf.lock);
+		mutex_unlock(&kctx->csf.lock);
 
 		if (reset_prevented) {
 			/* Allow GPU reset before cancelling the group specific
@@ -1624,13 +1624,13 @@ void kbase_csf_queue_group_terminate(struct kbase_context *kctx,
 		 */
 		cancel_queue_group_events(group);
 
-		rt_mutex_lock(&kctx->csf.lock);
+		mutex_lock(&kctx->csf.lock);
 
 		/* Clean up after the termination */
 		remove_pending_group_fatal_error(group);
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 	if (reset_prevented)
 		kbase_reset_gpu_allow(kbdev);
 
@@ -1653,7 +1653,7 @@ int kbase_csf_queue_group_suspend(struct kbase_context *kctx,
 			group_handle);
 		return err;
 	}
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	group = find_queue_group(kctx, group_handle);
 	if (group)
@@ -1662,7 +1662,7 @@ int kbase_csf_queue_group_suspend(struct kbase_context *kctx,
 	else
 		err = -EINVAL;
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 	kbase_reset_gpu_allow(kbdev);
 
 	return err;
@@ -1706,7 +1706,7 @@ void kbase_csf_active_queue_groups_reset(struct kbase_device *kbdev,
 
 	INIT_LIST_HEAD(&evicted_groups);
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	kbase_csf_scheduler_evict_ctx_slots(kbdev, kctx, &evicted_groups);
 	while (!list_empty(&evicted_groups)) {
@@ -1727,7 +1727,7 @@ void kbase_csf_active_queue_groups_reset(struct kbase_device *kbdev,
 			kbase_csf_term_descheduled_queue_group(group);
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 }
 
 int kbase_csf_ctx_init(struct kbase_context *kctx)
@@ -1796,7 +1796,7 @@ int kbase_csf_ctx_init(struct kbase_context *kctx)
 				err = kbase_csf_tiler_heap_context_init(kctx);
 
 				if (likely(!err)) {
-					rt_mutex_init(&kctx->csf.lock);
+					mutex_init(&kctx->csf.lock);
 #if IS_ENABLED(CONFIG_MALI_MTK_PENDING_SUBMISSION_MODE)
 					if (kctx->csf.pending_submission_mode == GPU_PENDING_SUBMISSION_KTHREAD) {
 						init_waitqueue_head(&kctx->csf.pending_wait_queue);
@@ -1878,7 +1878,7 @@ void kbase_csf_ctx_handle_fault(struct kbase_context *kctx,
 		}
 	};
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	for (gr = 0; gr < MAX_QUEUE_GROUP_NUM; gr++) {
 		struct kbase_queue_group *const group =
@@ -1899,7 +1899,7 @@ void kbase_csf_ctx_handle_fault(struct kbase_context *kctx,
 		}
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	if (reported)
 		kbase_event_wakeup_sync(kctx);
@@ -1937,7 +1937,7 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 	else
 		reset_prevented = true;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	/* Iterate through the queue groups that were not terminated by
 	 * userspace and issue the term request to firmware for them.
@@ -1950,7 +1950,7 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 			term_queue_group(group);
 		}
 	}
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	if (reset_prevented)
 		kbase_reset_gpu_allow(kbdev);
@@ -1987,7 +1987,7 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 		unsigned long flags;
 		int refcount;
 
-		rt_mutex_lock(&kbdev->mmu_hw_mutex);
+		mutex_lock(&kbdev->mmu_hw_mutex);
 		spin_lock_irqsave(&kbdev->hwaccess_lock, flags);
 
 		refcount = atomic_read(&kctx->refcount);
@@ -1999,7 +1999,7 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 				"Waiting for pending fault worker to complete when terminating context (%d_%d)",
 				kctx->tgid, kctx->id);
 			spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
-			rt_mutex_unlock(&kbdev->mmu_hw_mutex);
+			mutex_unlock(&kbdev->mmu_hw_mutex);
 			flush_workqueue(as->pf_wq);
 
 			new_refcount = atomic_read(&kctx->refcount);
@@ -2025,13 +2025,13 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 			kbase_ctx_sched_remove_ctx_nolock(kctx);
 
 			spin_unlock_irqrestore(&kbdev->hwaccess_lock, flags);
-			rt_mutex_unlock(&kbdev->mmu_hw_mutex);
+			mutex_unlock(&kbdev->mmu_hw_mutex);
 		}
 
 		break;
 	}
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	for (i = 0; i < MAX_QUEUE_GROUP_NUM; i++) {
 		kfree(kctx->csf.queue_groups[i]);
@@ -2058,7 +2058,7 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 		release_queue(queue);
 	}
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	kthread_flush_worker(&kctx->csf.pending_submission_worker);
 	kthread_stop(kctx->csf.pending_sub_worker_thread);
@@ -2068,7 +2068,7 @@ void kbase_csf_ctx_term(struct kbase_context *kctx)
 	kbase_csf_scheduler_context_term(kctx);
 	kbase_csf_event_term(kctx);
 
-	rt_mutex_destroy(&kctx->csf.lock);
+	mutex_destroy(&kctx->csf.lock);
 }
 
 /**
@@ -2298,11 +2298,11 @@ static void oom_event_worker(struct work_struct *data)
 	if (err)
 		return;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	kbase_queue_oom_event(queue);
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 	kbase_reset_gpu_allow(kbdev);
 }
 
@@ -2354,7 +2354,7 @@ static void timer_event_worker(struct work_struct *data)
 	else
 		reset_prevented = true;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 #if IS_ENABLED(CONFIG_MALI_MTK_DEBUG)
 	dev_info(kctx->kbdev->dev, "Terminate ctx %d_%d, group %d, timer_event_worker", group->kctx->tgid, group->kctx->id, group->handle);
@@ -2366,7 +2366,7 @@ static void timer_event_worker(struct work_struct *data)
 	term_queue_group(group);
 	report_group_timeout_error(group);
 
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 	if (reset_prevented)
 		kbase_reset_gpu_allow(kctx->kbdev);
 }
@@ -2390,7 +2390,7 @@ static int prepare_grp_protected_suspend_buffer(struct kbase_queue_group *const 
 	struct kbase_context *kctx = group->kctx;
 	int err = 0;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 	kbase_csf_scheduler_lock(kbdev);
 
 	if (unlikely(!group->csg_reg)) {
@@ -2415,7 +2415,7 @@ static int prepare_grp_protected_suspend_buffer(struct kbase_queue_group *const 
 
 unlock:
 	kbase_csf_scheduler_unlock(kbdev);
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 
 	return err;
 }
@@ -2592,7 +2592,7 @@ static void fatal_event_worker(struct work_struct *const data)
 	} else
 		reset_prevented = true;
 
-	rt_mutex_lock(&kctx->csf.lock);
+	mutex_lock(&kctx->csf.lock);
 
 	group = get_bound_queue_group(queue);
 	if (!group) {
@@ -2627,7 +2627,7 @@ static void fatal_event_worker(struct work_struct *const data)
 				 group_handle);
 
 unlock:
-	rt_mutex_unlock(&kctx->csf.lock);
+	mutex_unlock(&kctx->csf.lock);
 	if (reset_prevented)
 		kbase_reset_gpu_allow(kbdev);
 }
