@@ -453,7 +453,7 @@ static int mtk_debug_dump_kcpu_queues(struct seq_file *file, void *data)
 				   kctx->tgid,
 				   kctx->id);
 
-		rt_mutex_lock(&kctx->csf.kcpu_queues.lock);
+		mutex_lock(&kctx->csf.kcpu_queues.lock);
 
 		idx = find_first_bit(kctx->csf.kcpu_queues.in_use, KBASEP_MAX_KCPU_QUEUES);
 
@@ -653,7 +653,7 @@ static int mtk_debug_dump_kcpu_queues(struct seq_file *file, void *data)
 			idx = find_next_bit(kctx->csf.kcpu_queues.in_use, KBASEP_MAX_KCPU_QUEUES, idx + 1);
 		}
 
-		rt_mutex_unlock(&kctx->csf.kcpu_queues.lock);
+		mutex_unlock(&kctx->csf.kcpu_queues.lock);
 		}
 
 		kbase_csf_scheduler_unlock(kbdev);
@@ -2129,7 +2129,7 @@ void mtk_debug_csf_dump_groups_and_queues(struct kbase_device *kbdev, int pid)
 					kctx->tgid, kctx->id);
 #endif /* CONFIG_MALI_MTK_LOG_BUFFER */
 
-				rt_mutex_lock(&kctx->csf.kcpu_queues.lock);
+				mutex_lock(&kctx->csf.kcpu_queues.lock);
 
 				idx = find_first_bit(kctx->csf.kcpu_queues.in_use, KBASEP_MAX_KCPU_QUEUES);
 
@@ -2454,7 +2454,7 @@ void mtk_debug_csf_dump_groups_and_queues(struct kbase_device *kbdev, int pid)
 					idx = find_next_bit(kctx->csf.kcpu_queues.in_use, KBASEP_MAX_KCPU_QUEUES, idx + 1);
 				}
 
-				rt_mutex_unlock(&kctx->csf.kcpu_queues.lock);
+				mutex_unlock(&kctx->csf.kcpu_queues.lock);
 				}
 
 				// dump firmware trace buffer
